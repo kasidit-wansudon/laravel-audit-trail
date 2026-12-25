@@ -1,87 +1,111 @@
 # laravel-audit-trail
 
-Complete audit log for Laravel. Automatically records who changed what, when, from where, with full JSON diff and rollback support.
+An audit log for Eloquent models with one trait: who changed what, when and from where. Every entry holds
+the difference, and a record can be brought back to the state it had at any entry.
 
-[![Laravel](https://img.shields.io/badge/Laravel-11-red)](https://laravel.com)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+The point of this package is that the log can be believed:
 
-## Features
+- **A change and its entry are one transaction.** If the entry cannot be written, the change does not
+  happen either.
+- **Old values come from the database, not from the model.** A model in memory may have been loaded before
+  a colleague saved. The row is read under a lock, so each entry starts where the previous one ended, also
+  when several servers write at the same time.
+- **Quiet saves are recorded too.** `saveQuietly()` mutes listeners, not the log.
 
-- One-line setup: add `Auditable` trait to any model
-- Records: created, updated, deleted, restored
-- Full JSON diff (old values vs new values)
-- Captures: user ID, IP address, user agent, URL
-- Rollback: restore model to any previous state
-- Query API with filters
-- Bulk exclude sensitive fields
+Works with Laravel 11, 12 and 13 on PHP 8.2 or newer.
 
-## Quick Start
+## Install
+
+The package is not on Packagist, so tell Composer where it is:
+
+```bash
+composer config repositories.audit vcs https://github.com/kasidit-wansudon/laravel-audit-trail
+composer require kasidit-wansudon/laravel-audit-trail:dev-main
+php artisan migrate
+```
+
+`php artisan vendor:publish --tag=audit-config` copies the few settings to `config/audit.php`.
+
+## Quick start
 
 ```php
-// Add to any model
-class Product extends Model {
+use Audit\AuditLog;
+use Audit\AuditService;
+
+class Product extends Model
+{
     use \Audit\Traits\Auditable;
 
-    // Optional: exclude sensitive fields
-    protected array $auditExclude = ['password', 'api_key'];
+    // Never written to the log. Encrypted and hashed casts are left out without being listed.
+    protected array $auditExclude = ['api_key'];
 }
 
-// Automatically tracked — no code changes needed!
-$product->update(['price' => 999]); // logged!
+$product->update(['price' => 999]);
 
-// Query audit logs
-$logs = AuditLog::forModel(Product::class, $productId)->latest()->get();
+$entry = AuditLog::forModel(Product::class, $product->id)->latest()->first();   // or $product->auditLogs()
+$entry->event;    // "updated"
+$entry->diff();   // ["price" => ["old" => 500, "new" => 999]]
+$entry->user;     // the signed-in user
 
-// Rollback to previous state
-AuditService::rollback($auditLogId);
+AuditService::rollback($entry->id);                 // back to the state right after this entry
+AuditService::rollback($entry->id, before: true);   // back to the state right before it
 ```
 
-## Database Schema
+A story with a wrong price import that is taken back runs without an application:
 
-```sql
-CREATE TABLE audit_logs (
-    id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    user_id         INT UNSIGNED,
-    user_type       VARCHAR(100),
-    event           ENUM('created','updated','deleted','restored','custom') NOT NULL,
-    auditable_type  VARCHAR(100) NOT NULL,
-    auditable_id    BIGINT UNSIGNED NOT NULL,
-    old_values      JSON,
-    new_values      JSON,
-    url             VARCHAR(1000),
-    ip_address      VARCHAR(45),
-    user_agent      VARCHAR(500),
-    tags            JSON,
-    created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_auditable (auditable_type, auditable_id),
-    INDEX idx_user (user_id),
-    INDEX idx_created_at (created_at)
-) ENGINE=InnoDB;
+```bash
+composer install
+php examples/wrong_import.php
 ```
 
-## API Reference
+## Rollback
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/audit-logs` | List audit logs |
-| GET | `/api/audit-logs/{id}` | Get log detail with diff |
-| GET | `/api/audit-logs/model/{type}/{id}` | Logs for specific model |
-| POST | `/api/audit-logs/{id}/rollback` | Rollback model to this state |
-| DELETE | `/api/audit-logs/purge` | Purge old logs (admin) |
+A rollback concerns the whole record, not one entry: everything that was changed later is taken back as
+well. It is an ordinary save, so listeners run and it gets an entry of its own, tagged `rollback:<id>`.
+Rolling back to the state before that entry undoes it.
 
-### Query Parameters
+Deleted records return with their old id, from the trash or from nothing. `RollbackFailed` is thrown, and
+nothing is changed, when the state cannot be reached: the record did not exist yet, a unique value belongs
+to somebody else by now, or the row was deleted behind the back of the model.
 
+Columns that are excluded, dropped or computed by the database keep the value they have. A row that comes
+back from nothing has its excluded columns empty; if one of them must not be null, the rollback fails.
+
+## Tags and pauses
+
+```php
+AuditService::tagged('import-42', fn () => $importer->run());
+AuditLog::tagged('import-42')->get();
+
+AuditService::withoutAuditing(fn () => $seeder->run());   // leaves no trace
 ```
-GET /api/audit-logs?
-  user_id=1
-  &model=App\Models\Product
-  &event=updated
-  &from=2026-01-01
-  &to=2026-04-11
-  &per_page=50
+
+In a queue job nobody is signed in. Call `auth()->setUser($user)` there if the entries should have a name.
+
+## HTTP API
+
+| Method | Path | Gate |
+|---|---|---|
+| GET | `/api/audit-logs` | `viewAudits` |
+| GET | `/api/audit-logs/{id}` | `viewAudits` |
+| GET | `/api/audit-logs/model/{type}/{id}` | `viewAudits` |
+| POST | `/api/audit-logs/{id}/rollback` | `rollbackAudits`, receives the entry |
+| DELETE | `/api/audit-logs/purge` | `purgeAudits` |
+
+A gate that you do not define refuses everybody:
+
+```php
+Gate::define('viewAudits', fn (User $user) => $user->is_admin);
+Gate::define('rollbackAudits', fn (User $user, AuditLog $entry) => $entry->auditable_type === Product::class);
 ```
 
-### Response Example
+The routes use the middleware `['api', 'auth']`. With Sanctum change it to `['api', 'auth:sanctum']`.
+
+The list takes `user_id`, `model`, `event`, `tag`, `from`, `to` and `per_page` (up to 100). `to=2026-04-11`
+includes that day. Pages have a cursor, follow `links.next`. The type in the path is the class name with
+its backslashes encoded (`App%5CModels%5CProduct`) or the morph alias.
+
+Rollback takes `{"before": true}` and answers with the new entry, or with 409 and a reason. An entry:
 
 ```json
 {
@@ -91,19 +115,53 @@ GET /api/audit-logs?
   "auditable_type": "App\\Models\\Product",
   "auditable_id": 5,
   "diff": {
-    "price":       { "old": 500,    "new": 999    },
-    "is_active":   { "old": false,  "new": true   }
+    "price":     { "old": 500,   "new": 999  },
+    "is_active": { "old": false, "new": true }
   },
+  "tags": [],
+  "url": "https://shop.example/products/5",
   "ip_address": "203.0.113.1",
+  "user_agent": "Mozilla/5.0",
   "created_at": "2026-04-11T10:00:00Z"
 }
 ```
 
-## Related Projects
+The URL is stored without its query string, because tokens like to travel there.
 
-- [laravel-wms-core](https://github.com/kasidit-wansudon/laravel-wms-core)
-- [laravel-permission-rbac](https://github.com/kasidit-wansudon/laravel-permission-rbac)
+## Purging
+
+```php
+Schedule::command('audit:purge')->daily();
+```
+
+This deletes what is older than `keep_days` (90). `--days=365` keeps more. Less than `keep_days` is refused
+on every way in, so somebody with the purge gate cannot wipe what happened this morning.
+
+## Limits
+
+- Only changes that go through a model are seen. `Product::where(...)->update()`, `insert()`, `upsert()`,
+  pivot tables without a model and cascades in the database are not.
+- The price per save: a transaction, two reads by primary key and one insert.
+- The log is written to the default connection. A model on another connection is recorded, but then a
+  crash between the two commits can separate change and entry.
+- Because of the transaction, an exception in a `created`, `updated` or `deleted` listener now undoes the save.
+- The model refuses to change entries, but whoever has the database password can. There is no signature
+  or hash chain.
+- `updated_at` is not recorded. A new primary key starts a new history. Composite keys are not supported.
+- Rolling back `bytea` columns on PostgreSQL is not supported. Binary columns on SQLite and MySQL are.
+
+## Tests
+
+```bash
+composer install
+composer test
+```
+
+One test lets four PHP processes with stale models fight over a row and then checks that no entry
+contradicts the one before it. The suite passes on SQLite, PostgreSQL 14 and MySQL 9.6. For a server, set
+`TEST_DB=pgsql` or `TEST_DB=mysql` and Laravel's `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and
+`DB_PASSWORD`. **It drops all tables of that database.**
 
 ## License
 
-MIT
+[MIT](LICENSE)

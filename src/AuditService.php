@@ -179,8 +179,9 @@ final class AuditService
             return [];
         }
 
-        // Sent by the client: a long text or broken UTF-8, which mb_substr() replaces, must not make the save fail.
-        $clean = fn (?string $text, int $length) => $text === null ? null : mb_substr($text, 0, $length, 'UTF-8');
+        // Sent by the client: a long text or broken UTF-8 must not make the save fail. mb_substr() alone
+        // leaves broken bytes in place before PHP 8.3.
+        $clean = fn (?string $text, int $length) => $text === null ? null : mb_substr(mb_scrub($text, 'UTF-8'), 0, $length, 'UTF-8');
 
         return [
             'url' => $clean($request->url(), 1000), // without the query string, which may hold tokens

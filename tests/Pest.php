@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 require_once __DIR__.'/Shop.php';
 
-pest()->extend(Shop::class)->in(__DIR__);
+uses(Shop::class)->in(__DIR__);
 
 /** Every entry of a record, oldest first. */
 function history(Model $model): array

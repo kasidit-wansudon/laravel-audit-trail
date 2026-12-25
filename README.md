@@ -162,10 +162,29 @@ composer test
 ```
 
 One test lets four PHP processes with stale models fight over a row and then checks that no entry
-contradicts the one before it. The suite passes on SQLite, PostgreSQL 14 and MySQL 9.6; one test needs a
-server with several connections and is skipped on SQLite, the one for binary columns on PostgreSQL. Set
+contradicts the one before it. One test needs a server with several
+connections and is skipped on SQLite, the one for binary columns on PostgreSQL. Set
 `TEST_DB=pgsql` or `TEST_DB=mysql` and Laravel's `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and
 `DB_PASSWORD` to use a server. **It drops all tables of that database.**
+
+What was run:
+
+| PHP | Laravel | Database |
+|---|---|---|
+| 8.2 | 11.0.3, 12.78 | SQLite, MySQL 8.4 |
+| 8.3 | 11.0.3, 13.49 | SQLite, MySQL 8.4 |
+| 8.4, 8.5 | the newest 11, 12 and 13 | SQLite, some also PostgreSQL 14 and MySQL 9.6 |
+
+11.0.3 is the oldest release that the test tools accept.
+
+To repeat a run with the oldest Laravel:
+
+```bash
+composer update --with laravel/framework:11.0.3 --with symfony/console:~7.3.0
+composer test
+```
+
+The second limit is for Laravel itself: releases this old cannot run their commands with Symfony Console 7.4.
 
 ## License
 

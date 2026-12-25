@@ -1,7 +1,12 @@
 <?php
-// API routes for laravel-audit-trail
+
+use Audit\Http\AuditLogController;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('api/v1')->group(function () {
-    // Define routes here
+Route::controller(AuditLogController::class)->group(function () {
+    Route::get('/', 'index');
+    Route::get('model/{type}/{id}', 'forModel');
+    Route::delete('purge', 'purge');
+    Route::get('{id}', 'show')->whereNumber('id');
+    Route::post('{id}/rollback', 'rollback')->whereNumber('id');
 });

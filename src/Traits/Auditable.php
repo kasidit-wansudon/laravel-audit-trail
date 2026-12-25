@@ -4,6 +4,7 @@ namespace Audit\Traits;
 
 use Audit\AuditLog;
 use Audit\AuditService;
+use Audit\History;
 use Audit\Row;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -29,7 +30,9 @@ trait Auditable
     /** Newest entry first with latest(). */
     public function auditLogs(): MorphMany
     {
-        return $this->morphMany(AuditLog::class, 'auditable');
+        $log = new AuditLog;
+
+        return new History($log->newQuery(), $this, $log->qualifyColumn('auditable_type'), $log->qualifyColumn('auditable_id'), $this->getKeyName());
     }
 
     /** @return list<string> columns that must not appear in the log */

@@ -105,7 +105,9 @@ The list takes `user_id`, `model`, `event`, `tag`, `from`, `to` and `per_page` (
 includes that day. Pages have a cursor, follow `links.next`. The type in the path is the class name with
 its backslashes encoded (`App%5CModels%5CProduct`) or the morph alias.
 
-Rollback takes `{"before": true}` and answers with the new entry, or with 409 and a reason. An entry:
+Rollback takes `{"before": true}` and answers with the new entry (the latest one if the record was in that
+state already), or with 409 and a reason. Purge needs `{"before": "2026-01-01"}` and answers with
+`{"deleted": 1234}`. An entry:
 
 ```json
 {
@@ -145,6 +147,8 @@ on every way in, so somebody with the purge gate cannot wipe what happened this 
 - The log is written to the default connection. A model on another connection is recorded, but then a
   crash between the two commits can separate change and entry.
 - Because of the transaction, an exception in a `created`, `updated` or `deleted` listener now undoes the save.
+- `with('auditLogs')` works everywhere, but `has('auditLogs')` and `whereHas()` fail on PostgreSQL when the
+  key of the model is a number, because the log stores keys as text.
 - The model refuses to change entries, but whoever has the database password can. There is no signature
   or hash chain.
 - `updated_at` is not recorded. A new primary key starts a new history. Composite keys are not supported.
@@ -158,9 +162,10 @@ composer test
 ```
 
 One test lets four PHP processes with stale models fight over a row and then checks that no entry
-contradicts the one before it. The suite passes on SQLite, PostgreSQL 14 and MySQL 9.6. For a server, set
+contradicts the one before it. The suite passes on SQLite, PostgreSQL 14 and MySQL 9.6; one test needs a
+server with several connections and is skipped on SQLite, the one for binary columns on PostgreSQL. Set
 `TEST_DB=pgsql` or `TEST_DB=mysql` and Laravel's `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and
-`DB_PASSWORD`. **It drops all tables of that database.**
+`DB_PASSWORD` to use a server. **It drops all tables of that database.**
 
 ## License
 

@@ -5,6 +5,8 @@ use Audit\AuditService;
 use Audit\Tests\Admin;
 use Audit\Tests\Product;
 use Audit\Tests\Voucher;
+use Illuminate\Database\Eloquent\Casts\AsEncryptedCollection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -118,6 +120,11 @@ it('does not let a change through that cannot be recorded', function (Closure $w
     'increment' => fn (Product $product) => $product->increment('stock'),
     'delete' => fn (Product $product) => $product->delete(),
     'force delete' => fn (Product $product) => $product->forceDelete(),
+    // Newer Laravel versions only. MySQL cannot do the second one.
+    ...method_exists(Model::class, 'incrementOrDecrementEach')
+        ? ['increment each' => fn (Product $product) => $product->incrementEach(['stock' => 1, 'price' => 1])] : [],
+    ...method_exists(Model::class, 'saveOrIgnore') && env('TEST_DB') !== 'mysql'
+        ? ['insert or ignore' => fn () => (new Product(['price' => 1]))->saveOrIgnore()] : [],
 ]);
 
 it('never writes excluded, encrypted and hashed columns', function () {
@@ -133,6 +140,10 @@ it('never writes excluded, encrypted and hashed columns', function () {
         expect($log)->not->toContain($forbidden);
     }
 });
+
+it('recognises secrets by their cast', function (string $cast) {
+    expect((new Product)->mergeCasts(['sku' => $cast])->auditExcluded())->toContain('sku');
+})->with(['hashed', 'encrypted', 'encrypted:array', AsEncryptedCollection::class]);
 
 it('hides a column that was excluded only later', function () {
     $product = Product::create(['price' => 1]);
@@ -201,4 +212,13 @@ it('does not let anybody edit the log through the model', function () {
     expect(fn () => $entry->update(['event' => 'updated']))->toThrow(LogicException::class)
         ->and(fn () => $entry->delete())->toThrow(LogicException::class)
         ->and($entry->fresh()->event)->toBe('created');
+});
+
+it('finds the entries of one record or of many through the relation', function () {
+    $products = [Product::create(['price' => 1]), Product::create(['price' => 2])];
+    $products[1]->update(['price' => 3]);
+
+    expect($products[1]->auditLogs()->latest()->first()->event)->toBe('updated')
+        ->and($products[1]->auditLogs()->getBindings())->toContain((string) $products[1]->id)
+        ->and(Product::with('auditLogs')->orderBy('id')->get()->map->auditLogs->map->count()->all())->toBe([1, 2]);
 });

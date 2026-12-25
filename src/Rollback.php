@@ -46,7 +46,7 @@ final class Rollback
             throw new RollbackFailed('The record is gone and its deletion was not recorded.');
         }
 
-        $model = $exists ? $blank->newQueryWithoutScopes()->findOrFail($this->entry->auditable_id) : $blank;
+        $model = $exists ? $blank->newQueryWithoutScopes()->lockForUpdate()->findOrFail($this->entry->auditable_id) : $blank;
         $model->setRawAttributes(array_merge($model->getAttributes(), $this->writable($model, $values)));
 
         if (! $model->save()) {
@@ -65,7 +65,8 @@ final class Rollback
         $later = AuditLog::where('auditable_type', $this->entry->auditable_type)
             ->where('auditable_id', $this->entry->auditable_id)
             ->where('id', $this->before ? '>=' : '>', $this->entry->id)
-            ->orderBy('id');
+            ->orderBy('id')
+            ->lockForUpdate(); // the newest entries, see Row::read()
 
         foreach ($later->cursor() as $change) {
             if ($change->old_values === null) {

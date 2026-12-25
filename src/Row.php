@@ -13,14 +13,19 @@ use Illuminate\Database\Query\Builder;
  */
 final class Row
 {
-    /** @return array<string, mixed>|null */
+    /**
+     * With a lock although it is held already: on MySQL a plain read inside a longer transaction
+     * may answer with the row as it was when that transaction began.
+     *
+     * @return array<string, mixed>|null
+     */
     public static function read(Model $model, mixed $key): ?array
     {
-        return self::fetch(self::query($model, $key));
+        return self::fetch(self::query($model, $key)->lockForUpdate());
     }
 
     /**
-     * The same, and nobody else can change the row until the transaction ends.
+     * From here on nobody else can change the row until the transaction ends.
      *
      * @return array<string, mixed>|null
      */
@@ -34,7 +39,7 @@ final class Row
             self::query($model, $key)->update([$column => $connection->raw($connection->getQueryGrammar()->wrap($column))]);
         }
 
-        return self::fetch(self::query($model, $key)->lockForUpdate());
+        return self::read($model, $key);
     }
 
     /** Undoes what fetch() does to values that JSON cannot carry. */

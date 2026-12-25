@@ -127,6 +127,14 @@ it('lists one record, by class name or by morph alias', function () {
         ->and(AuditService::rollback(lastEntry($product)->id)->is($product))->toBeTrue();
 });
 
+it('knows no entry with a number that is too long', function () {
+    allow('viewAudits', 'rollbackAudits');
+    $this->actingAs($this->ada);
+
+    $this->getJson('api/audit-logs/'.str_repeat('9', 25))->assertNotFound();
+    $this->postJson('api/audit-logs/'.str_repeat('9', 25).'/rollback')->assertNotFound();
+});
+
 it('rolls back over http and names who did it', function () {
     Gate::define('rollbackAudits', fn (Admin $admin, AuditLog $entry) => $entry->auditable_type === Product::class);
     $product = Product::create(['price' => 1]);

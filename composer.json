@@ -1,23 +1,35 @@
 {
     "name": "kasidit-wansudon/laravel-audit-trail",
-    "description": "laravel-audit-trail Laravel module",
+    "description": "Audit log for Eloquent models: who changed what, from where, with diffs and rollback",
     "type": "library",
+    "license": "MIT",
+    "keywords": ["laravel", "eloquent", "audit", "history", "rollback"],
+    "authors": [{ "name": "Kasidit Wansudon" }],
     "require": {
         "php": "^8.2",
-        "laravel/framework": "^11.0"
+        "laravel/framework": "^11.0 || ^12.0 || ^13.0"
     },
     "require-dev": {
-        "phpunit/phpunit": "^11.0",
-        "fakerphp/faker": "^1.23"
+        "laravel/pint": "^1.18",
+        "orchestra/testbench": "^9.0 || ^10.0 || ^11.0",
+        "pestphp/pest": "^3.8 || ^4.0"
     },
     "autoload": {
-        "psr-4": {
-            "OakStack\\LaravelAuditTrail\\": "src/"
-        }
+        "psr-4": { "Audit\\": "src/" }
     },
     "autoload-dev": {
-        "psr-4": {
-            "OakStack\\LaravelAuditTrail\\Tests\\": "tests/"
+        "psr-4": { "Audit\\Tests\\": "tests/" }
+    },
+    "scripts": {
+        "test": "pest"
+    },
+    "extra": {
+        "laravel": {
+            "providers": ["Audit\\AuditServiceProvider"]
         }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": { "pestphp/pest-plugin": true }
     }
 }
